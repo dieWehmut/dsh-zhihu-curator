@@ -1,6 +1,6 @@
 # dsh-zhihu-curator
 
-面向 DeepSeek Harness / Cordis 的可选知乎精选插件：关注公开用户、专栏、问题和话题，本地解析、摘要、去重，然后按显式配置投递为 OneBot 文本或 PDF。
+面向 DeepSeek Harness / Cordis 的可选知乎精选插件：关注公开用户、专栏、问题和话题，本地解析、摘要、去重，然后按显式配置投递为 OneBot 文本、PDF 或封面图片。
 
 - 版本：**0.1.0**；Node.js **>=22**；[MIT](./LICENSE)。
 - 仓库：<https://github.com/dieWehmut/dsh-zhihu-curator>。
@@ -42,7 +42,9 @@ ID 需写成 `{type, id}`；数字 ID 和字符串 ID 均可（配置 UI 的字�
 | `sources` | `[]` | 四类来源 URL/ID 列表 |
 | `enabled` | `false` | 是否启动周期循环 |
 | `interval` | `3600000` | 抓取间隔毫秒，最小 1000 |
-| `delivery` | `text` | `text` 或 `pdf` |
+| `delivery` | `text` | `text`、`pdf` 或 `image` |
+| `imageWithText` | `false` | 仅 `image`：true 时随图片一起发送本轮摘要文本 |
+| `imageTextAttached` | `false` | 仅 `image`：文字附在图片消息上（`attached`）还是单独发一条（`separate`） |
 | `dryRun` | `false` | true 时不投递、不写状态 |
 | `statePath` | 用户本地数据目录 | 原子 JSON 去重文件 |
 | `expose` | `false` | 注册 `zhihu_curator_run` |
@@ -79,7 +81,7 @@ const preview = await service.run({ dryRun: true });
 
 回调不会收到 Cookie、令牌、原始响应或内部服务状态。
 
-## text 与 PDF
+## text、PDF 与 image
 
 `text` 直接向**回环 HTTP** OneBot v11 `send_group_msg` / `send_private_msg` 发纯文本。OneBot `groupId` / `userId` 二选一；`tokenEnv` 是环境变量名。发送网络异常、未收到成功响应不会自动重试（防止重复发送）。
 
@@ -90,6 +92,12 @@ export DSH_DIGEST_DELIVERY_MODULE=file:///absolute/path/to/dsh-digest-delivery/s
 ```
 
 也可以配置 `pdf.module`（同一 file URL）；显式配置优先于环境变量。可选 `pdf.fontPath`、`pdf.filename`。每条 digest 含标题、作者/来源、发布时间（未知时为空）、摘要、规范 URL。PDF 的生成与上传失败都会中止本轮，不写已读状态。
+
+`image` 把每轮第一条带封面的内容做成图片消息：按条目顺序取第一个可用封面（字段优先级 `cover`、`cover_url`、`title_image`、`thumbnail`、`image_url`、`thumbnail_url`、`image`；数组取第一项、对象取 `url`，`//` 开头补 `https:`，只接受 http/https），只取 1 张。封面下载复用插件自己的 fetcher 与 `timeoutMs`，要求响应成功、`content-type` 为 `image/*`、内容魔数是 PNG/JPEG/GIF/WebP，且不超过 5 MiB。
+
+拿到图片后按与 `pdf` 相同的方式加载 `dsh-digest-delivery`（同级插件、`DSH_DIGEST_DELIVERY_MODULE` 或 `pdf.module`），调用其 `deliverDigest`：传入 `mode: 'image'`、`image`（Buffer）、`imageFilename: digest-cover.<png|jpg|gif|webp>`，以及 `imageText`（仅 `imageWithText: true` 时为本轮摘要文本，否则不传）和 `imageTextMode`（`imageTextAttached` 为 true 时 `attached`，否则 `separate`）。
+
+收件人 `onebot.groupId` / `onebot.userId` 在下载封面、加载模块之前校验，配错直接报配置错误，不发任何请求。条目没有封面或封面下载失败都不会让整轮失败：记录告警后退回 `text` 投递。已读语义与 `text`、`pdf` 完全一致——只有共享模块返回 `ok: true` 且 `confirmation: 'confirmed'` 才写入去重状态。
 
 ## Cookie 与隐私
 

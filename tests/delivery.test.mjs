@@ -149,4 +149,136 @@ test('PDF transport adapts the injected fetch to the shared delivery contract', 
   assert.equal(globalThis.__transport, undefined);
   delete globalThis.__transport;
 });
+// --- image delivery: one cover image, otherwise the run falls back to text ---
+const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c6300010000050001', 'hex');
+const COVER_URL = 'https://pic1.zhimg.com/cover-1001.png';
+const imageResponse = () => new Response(PNG, { status: 200, headers: { 'content-type': 'image/png' } });
+/** api.json payload with a cover field on the first answer. */
+const coverApi = () => {
+  const payload = JSON.parse(FIXTURE_API);
+  payload.data[0].cover = COVER_URL;
+  return payload;
+};
+const imageConfig = (onebot, extra = {}) => ({ ...textConfig(onebot), delivery: 'image', ...extra });
+const warnings = () => { const logs = []; return { logs, logger: { warn: (message) => logs.push(String(message)) } }; };
 
+test('image delivery downloads the first cover and asks the delivery module for an image', async () => {
+  const dir = await temp();
+  const modulePath = join(dir, 'fake-image-delivery.mjs');
+  await writeFile(modulePath, `export async function deliverDigest(digest, options) { globalThis.__imageTest = { digest, options }; return { ok: true, mode: options.mode, action: 'send_group_msg', target: 'group', groupId: options.groupId, retcode: 0, data: { message_id: 1 }, attempts: 1, confirmation: 'confirmed', textSent: options.imageText !== undefined }; }`);
+  const source = normalizeSource({ type: 'user', id: 'reader', limit: 2, summary: true });
+  const fetches = [];
+  const fetch = routeFetch({ [apiUrl(source)]: () => jsonResponse(coverApi()), [COVER_URL]: imageResponse }, fetches);
+  const result = await runOnce(baseConfig(dir, [source], { delivery: 'image', imageWithText: true, imageTextAttached: true, pdf: { module: pathToFileURL(modulePath).href }, onebot: { endpoint: 'http://127.0.0.1:3000', groupId: '6789' } }), {
+    fetch, summaryCallback: async ({ title }) => '摘要：' + title,
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.delivered, true);
+  assert.equal(result.delivery.confirmation, 'confirmed');
+  const options = globalThis.__imageTest.options;
+  assert.equal(options.mode, 'image');
+  assert.equal(options.groupId, '6789');
+  assert.equal('userId' in options, false);
+  assert.equal(options.token, undefined);
+  assert.equal(options.endpoint, 'http://127.0.0.1:3000/');
+  assert.ok(Buffer.isBuffer(options.image));
+  assert.deepEqual(options.image, PNG);
+  assert.equal(options.imageFilename, 'digest-cover.png');
+  assert.equal(options.imageText, globalThis.__imageTest.digest.content);
+  assert.equal(options.imageTextMode, 'attached');
+  assert.ok(options.imageText.includes('摘要：如何建立可持续的阅读习惯？'));
+  assert.equal(fetches.filter(({ url }) => url === COVER_URL).length, 1, 'exactly one cover is downloaded');
+  await access(join(dir, 'state.json'));
+  delete globalThis.__imageTest;
+});
+
+test('image delivery defaults to image only with a separate text message', async () => {
+  const calls = [];
+  const result = await deliver([{ ...datedItems[0], cover: COVER_URL }], imageConfig({ groupId: '12345' }), {
+    fetch: routeFetch({ [COVER_URL]: imageResponse }),
+    publisher: { deliverDigest: async (digest, options) => { calls.push({ digest, options }); return { ok: true, confirmation: 'confirmed', mode: options.mode }; } },
+  });
+  assert.equal(result.delivered, true);
+  assert.equal(result.mode, 'image');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].options.imageFilename, 'digest-cover.png');
+  assert.equal(calls[0].options.imageText, undefined);
+  assert.equal(calls[0].options.imageTextMode, 'separate');
+});
+
+test('image delivery falls back to text when no item has a cover', async () => {
+  const { logs, logger } = warnings();
+  const calls = [];
+  const result = await deliver(datedItems, imageConfig({ groupId: '12345' }), {
+    logger,
+    fetch: routeFetch({}),
+    publisher: { sendText: async (text) => { calls.push(text); return { ok: true, confirmation: 'confirmed', mode: 'text' }; } },
+  });
+  assert.equal(result.delivered, true);
+  assert.equal(result.mode, 'text');
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].includes('标题'));
+  assert.deepEqual(logs, ['[zhihu] 未取得可用封面图片（条目没有封面），本轮退回 text 投递']);
+});
+
+test('image delivery falls back to text when the cover download fails', async () => {
+  const { logs, logger } = warnings();
+  const calls = [];
+  const result = await deliver([{ ...datedItems[0], cover: COVER_URL }], imageConfig({ groupId: '12345' }), {
+    logger,
+    fetch: routeFetch({ [COVER_URL]: 500 }),
+    publisher: { sendText: async (text) => { calls.push(text); return { ok: true, confirmation: 'confirmed', mode: 'text' }; } },
+  });
+  assert.equal(result.delivered, true);
+  assert.equal(result.mode, 'text');
+  assert.equal(calls.length, 1);
+  assert.equal(logs.length, 2);
+  assert.ok(logs[0].startsWith('[zhihu] 封面图片下载失败：'));
+  assert.equal(logs[1], '[zhihu] 未取得可用封面图片（封面下载失败），本轮退回 text 投递');
+});
+
+test('image delivery rejects a non-image or oversized cover response and falls back to text', async () => {
+  for (const [label, response] of [
+    ['html', () => new Response('<html></html>', { status: 200, headers: { 'content-type': 'text/html' } })],
+    ['not an image', () => new Response(Buffer.from('not an image at all'), { status: 200, headers: { 'content-type': 'image/png' } })],
+  ]) {
+    const { logs, logger } = warnings();
+    const calls = [];
+    const result = await deliver([{ ...datedItems[0], cover: COVER_URL }], imageConfig({ groupId: '12345' }), {
+      logger,
+      fetch: routeFetch({ [COVER_URL]: response }),
+      publisher: { sendText: async (text) => { calls.push(text); return { ok: true, confirmation: 'confirmed', mode: 'text' }; } },
+    });
+    assert.equal(result.mode, 'text', label);
+    assert.equal(calls.length, 1, label);
+    assert.equal(logs.length, 2, label);
+    assert.ok(logs[0].startsWith('[zhihu] 封面图片下载失败：'), label);
+  }
+});
+
+test('unconfirmed image delivery never commits sent state', async () => {
+  for (const publisher of [
+    { deliverDigest: async () => ({ ok: false, confirmation: 'failed' }) },
+    { deliverDigest: async () => ({ ok: true }) },
+    { deliverDigest: async () => ({ confirmation: 'confirmed' }) },
+    { deliverDigest: async () => ({ ok: true, confirmation: 'pending' }) },
+  ]) {
+    const dir = await temp();
+    const source = normalizeSource({ type: 'user', id: 'reader', limit: 2, summary: true });
+    const fetch = routeFetch({ [apiUrl(source)]: () => jsonResponse(coverApi()), [COVER_URL]: imageResponse });
+    const result = await runOnce(baseConfig(dir, [source], { delivery: 'image', onebot: { endpoint: 'http://127.0.0.1:3000', groupId: '6789' } }), {
+      fetch, publisher, summaryCallback: async ({ title }) => '摘要：' + title,
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.reason, 'publish-failed');
+    await assert.rejects(access(join(dir, 'state.json')), { code: 'ENOENT' });
+  }
+});
+
+test('image delivery requires a recipient before any cover download or module import', async () => {
+  const fetches = [];
+  await assert.rejects(deliver([{ ...datedItems[0], cover: COVER_URL }], imageConfig({}), {
+    fetch: routeFetch({ [COVER_URL]: imageResponse }, fetches),
+  }), { code: ErrorCodes.CONFIG });
+  assert.equal(fetches.length, 0);
+});

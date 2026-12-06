@@ -1,0 +1,10 @@
+node_modules/
+.git-data/
+*.tgz
+coverage/
+.env
+.env.*
+state.json
+*.state.json
+*.lock
+.DS_Store

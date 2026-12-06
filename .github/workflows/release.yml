@@ -1,0 +1,23 @@
+name: Release
+on:
+  release:
+    types: [published]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run check
+      - run: npm pack
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dsh-zhihu-curator-${{ github.event.release.tag_name }}
+          path: '*.tgz'
+          if-no-files-found: error

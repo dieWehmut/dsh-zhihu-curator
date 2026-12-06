@@ -1,0 +1,6 @@
+# Empty config leaves sources empty, the timer off, and the model tool hidden.
+# delivery: text uses local OneBot directly; pdf loads dsh-digest-delivery lazily.
+- insert:
+    - id: dsh-zhihu-curator
+      name: 'dsh-zhihu-curator'
+      config: {}

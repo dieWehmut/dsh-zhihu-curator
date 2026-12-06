@@ -1,0 +1,19 @@
+{
+  "data": [
+    {
+      "type": "answer",
+      "target": {
+        "id": 3001,
+        "question": {
+          "id": 4001,
+          "title": "如何验证离线系统？"
+        },
+        "author": {
+          "name": "测试作者"
+        },
+        "content": "<p>通过离线 fixture 与虚拟投递验证行为。</p>",
+        "created_time": 1770000200
+      }
+    }
+  ]
+}

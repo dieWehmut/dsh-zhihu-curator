@@ -1,0 +1,30 @@
+{
+  "data": [
+    {
+      "id": 1001,
+      "type": "answer",
+      "question": {
+        "id": 2001,
+        "title": "如何建立可持续的阅读习惯？"
+      },
+      "author": {
+        "name": "林默"
+      },
+      "excerpt": "从一个很小的目标开始，每天固定时间阅读。",
+      "created_time": 1770000000
+    },
+    {
+      "id": 1002,
+      "type": "answer",
+      "question": {
+        "id": 2001,
+        "title": "如何建立可持续的阅读习惯？"
+      },
+      "author": {
+        "name": "周青"
+      },
+      "excerpt": "记录阅读后的想法，比单纯追求数量更重要。",
+      "created_time": 1770000100
+    }
+  ]
+}

@@ -28,7 +28,7 @@ test('publish rejection does not mark sent; next attempt can retry', async () =>
   const failed = await runOnce(baseConfig(dir, [source], { onebot: { groupId: '1' } }), { fetch: await good(), onebotFetch: async () => jsonResponse({ status: 'failed', retcode: 1 }) });
   assert.equal(failed.ok, false); assert.equal(failed.reason, 'publish-failed');
   await assert.rejects(access(join(dir, 'state.json')), { code: 'ENOENT' });
-  const result = await runOnce(baseConfig(dir, [source], { onebot: { groupId: '1' } }), { fetch: await good(), onebotFetch: async () => jsonResponse({ status: 'ok', retcode: 0 }) });
+  const result = await runOnce(baseConfig(dir, [source], { onebot: { groupId: '1' } }), { fetch: await good(), onebotFetch: async () => jsonResponse({ status: 'ok', retcode: 0, data: { message_id: 1 } }) });
   assert.equal(result.ok, true); assert.equal(result.count, 2);
 });
 

@@ -106,7 +106,7 @@ npm run check
 npm pack --dry-run
 ```
 
-测试使用 Node 内置 test runner 与注入的 Response/mock 模块，覆盖 HTML/JSON 解析、重试、多来源、状态去重、text/PDF、失败重试、dry-run 和生命周期；**不需要真实知乎、QQ 或在线服务**。CI 在 Node 22/24 执行相同检查；release workflow 只在显式 tag 时打包 artifact，不自动 push、不配置发布凭据。
+测试使用 Node 内置 test runner 与注入的 Response/mock 模块，覆盖 HTML/JSON 解析、重试、多来源、状态去重、text/PDF、失败重试、dry-run 和生命周期；**不需要真实知乎、QQ 或在线服务**。CI（`.github/workflows/ci.yml`）在 Node 22/24 执行 `npm ci --ignore-scripts`、`npm run check` 与 `npm pack --dry-run`。release workflow（`.github/workflows/release.yml`）在 GitHub Release **发布（published）** 时触发，执行 `npm ci --ignore-scripts`、`npm run check` 与 `npm pack`，把产出的 tarball 上传为名为 `dsh-zhihu-curator-<tag>` 的 Actions artifact；它不自动 push、不配置发布凭据，也不会把 tarball 挂到 Release 资产，需要手动 `gh release upload <tag> dsh-zhihu-curator-<version>.tgz`。
 
 ## 边界
 

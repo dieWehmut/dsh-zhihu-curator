@@ -1,6 +1,6 @@
 {
   "name": "dsh-zhihu-curator",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Configurable public Zhihu curation and opt-in OneBot text/PDF delivery for DeepSeek Harness.",
   "type": "module",
   "main": "./index.js",

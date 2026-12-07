@@ -95,6 +95,8 @@ export DSH_DIGEST_DELIVERY_MODULE=file:///absolute/path/to/dsh-digest-delivery/s
 
 `image` 把每轮第一条带封面的内容做成图片消息：按条目顺序取第一个可用封面（字段优先级 `cover`、`cover_url`、`title_image`、`thumbnail`、`image_url`、`thumbnail_url`、`image`；数组取第一项、对象取 `url`，`//` 开头补 `https:`，只接受 http/https），只取 1 张。封面下载复用插件自己的 fetcher 与 `timeoutMs`，要求响应成功、`content-type` 为 `image/*`、内容魔数是 PNG/JPEG/GIF/WebP，且不超过 5 MiB。
 
+封面地址还会做 SSRF 防护：回环、私网、链路本地（含云元数据 `169.254.0.0/16`）、CGNAT、组播与保留地址一律拒绝，IPv4 的十进制/十六进制/八进制混淆写法与 IPv6 的 `::ffff:` 映射形式都会先归一化再判定；`localhost`、`metadata.google.internal`、`*.internal`、`*.local`、`*.home.arpa` 等主机名直接拒绝，不依赖 DNS。重定向改为手动逐跳校验，每一跳重新判定地址，最多 `MAX_COVER_REDIRECTS`（3）跳，跳到非 http/https 协议立即中止。判定发生在任何网络请求之前，被拒时 `fetch` 一次都不会被调用。
+
 拿到图片后按与 `pdf` 相同的方式加载 `dsh-digest-delivery`（同级插件、`DSH_DIGEST_DELIVERY_MODULE` 或 `pdf.module`），调用其 `deliverDigest`：传入 `mode: 'image'`、`image`（Buffer）、`imageFilename: digest-cover.<png|jpg|gif|webp>`，以及 `imageText`（仅 `imageWithText: true` 时为本轮摘要文本，否则不传）和 `imageTextMode`（`imageTextAttached` 为 true 时 `attached`，否则 `separate`）。
 
 收件人 `onebot.groupId` / `onebot.userId` 在下载封面、加载模块之前校验，配错直接报配置错误，不发任何请求。条目没有封面或封面下载失败都不会让整轮失败：记录告警后退回 `text` 投递。已读语义与 `text`、`pdf` 完全一致——只有共享模块返回 `ok: true` 且 `confirmation: 'confirmed'` 才写入去重状态。

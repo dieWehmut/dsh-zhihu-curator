@@ -114,9 +114,49 @@ test('missing recipient fails with an actionable config error before any request
   assert.equal(requested, 0);
 });
 
-test('PDF delivery refuses undated items before loading the delivery module', async () => {
-  const config = { ...textConfig({ groupId: '12345' }), delivery: 'pdf', pdf: { module: 'file:///must-not-load.mjs' } };
-  await assert.rejects(deliver([{ ...datedItems[0], title: '无日期条目', publishedAt: undefined }], config, {}), { code: ErrorCodes.PUBLISH, message: /缺少发布时间的条目：无日期条目/ });
+test('PDF delivery hands undated items to the delivery module as unknown instead of failing the run', async () => {
+  const dir = await temp();
+  const modulePath = join(dir, 'undated-delivery.mjs');
+  await writeFile(modulePath, `export async function deliverDigest(digest, options) { globalThis.__undatedTest = { digest, options }; return { ok: true, mode: options.mode, action: 'upload_group_file', target: 'group', groupId: options.groupId, retcode: 0, data: { message_id: 1 }, attempts: 1, confirmation: 'confirmed' }; }`);
+  const undated = [{ ...datedItems[0], title: '无日期条目', publishedAt: undefined }];
+  const config = { ...textConfig({ groupId: '12345' }), delivery: 'pdf', pdf: { module: pathToFileURL(modulePath).href } };
+  const result = await deliver(undated, config, {});
+  assert.equal(result.delivered, true);
+  assert.equal(result.confirmation, 'confirmed');
+  const { digest, options } = globalThis.__undatedTest;
+  delete globalThis.__undatedTest;
+  assert.equal(options.mode, 'pdf');
+  assert.equal(digest.items[0].publishedAt, undefined);
+  assert.equal(digest.items[0].date, '未知');
+  assert.ok(digest.items[0].text.includes('发布时间：未知'));
+  assert.ok(digest.content.includes('发布时间：未知'));
+});
+
+test('text delivery shows an unknown publish time instead of an empty value', async () => {
+  const calls = [];
+  const onebotFetch = async (url, options) => { calls.push({ url: String(url), body: JSON.parse(options.body) }); return jsonResponse({ status: 'ok', retcode: 0, data: { message_id: 1 } }); };
+  const undated = [{ ...datedItems[0], title: '无日期条目', publishedAt: undefined }];
+  const sent = await deliver(undated, textConfig({ groupId: '12345' }), { onebotFetch });
+  assert.equal(sent.delivered, true);
+  assert.ok(calls[0].body.message.includes('发布时间：未知'));
+  assert.equal(calls[0].body.message.includes('发布时间：undefined'), false);
+});
+
+test('digest renders unknown publish times without inventing one from the run clock', () => {
+  const source = { name: '来源', key: 'user:reader' };
+  const digest = buildDigest([
+    { title: '缺失', source, url: 'https://www.zhihu.com/question/1' },
+    { title: '空值', publishedAt: null, source, url: 'https://www.zhihu.com/question/2' },
+    { title: '空白', publishedAt: '   ', source, url: 'https://www.zhihu.com/question/3' },
+    { title: '日期对象', publishedAt: new Date('2026-01-01T00:00:00Z'), source, url: 'https://www.zhihu.com/question/4' },
+  ], { now: new Date('2026-12-07T06:00:00Z') });
+  assert.deepEqual(digest.items.map((item) => item.date), ['未知', '未知', '未知', '2026-01-01T00:00:00.000Z']);
+  assert.deepEqual(digest.items.map((item) => item.publishedAt), [undefined, undefined, '   ', new Date('2026-01-01T00:00:00Z')]);
+  for (const item of digest.items.slice(0, 3)) {
+    assert.ok(item.text.includes('发布时间：未知'));
+    assert.equal(item.text.includes('2026-12-07'), false);
+  }
+  assert.ok(digest.items[3].text.includes('发布时间：2026-01-01T00:00:00.000Z'));
 });
 
 test('PDF transport adapts the injected fetch to the shared delivery contract', async () => {
@@ -281,4 +321,32 @@ test('image delivery requires a recipient before any cover download or module im
     fetch: routeFetch({ [COVER_URL]: imageResponse }, fetches),
   }), { code: ErrorCodes.CONFIG });
   assert.equal(fetches.length, 0);
+});
+
+test('真实共享包契约哨兵：缺失、null 和空白 publishedAt 均校验通过并显示未知', async (t) => {
+  const moduleUrl = process.env.DSH_DIGEST_DELIVERY_MODULE || 'file:///root/dsh工作区/dsh-digest-delivery/src/index.js';
+  let sharedDelivery;
+  let validateDigest;
+  try {
+    sharedDelivery = await import(moduleUrl);
+    ({ validateDigest } = await import(new URL('./validation.js', moduleUrl)));
+  } catch {
+    t.skip('真实共享包模块无法解析');
+    return;
+  }
+
+  const source = { name: '契约哨兵来源', key: 'contract:sentinel' };
+  const digest = buildDigest([
+    { title: '缺失日期', source, summary: '摘要', url: 'https://www.zhihu.com/question/contract-missing' },
+    { title: '空日期', publishedAt: null, source, summary: '摘要', url: 'https://www.zhihu.com/question/contract-null' },
+    { title: '空白日期', publishedAt: '   ', source, summary: '摘要', url: 'https://www.zhihu.com/question/contract-blank' },
+  ], { now: new Date('2026-12-07T06:00:00Z') });
+
+  assert.equal(typeof validateDigest, 'function');
+  assert.doesNotThrow(() => validateDigest(digest));
+  assert.equal(typeof sharedDelivery.formatDigestText, 'function', '真实共享包必须导出文本渲染入口 formatDigestText');
+  const text = sharedDelivery.formatDigestText(digest);
+  assert.equal(text.match(/发布时间：未知/g)?.length, 3);
+  assert.equal(typeof sharedDelivery.displayPublishedAt, 'function');
+  assert.equal(sharedDelivery.UNKNOWN_PUBLISHED_AT, '未知');
 });

@@ -2,7 +2,7 @@
 
 面向 DeepSeek Harness / Cordis 的可选知乎精选插件：关注公开用户、专栏、问题和话题，本地解析、摘要、去重，然后按显式配置投递为 OneBot 文本、PDF 或封面图片。
 
-- 版本：**0.1.0**；Node.js **>=22**；[MIT](./LICENSE)。
+- 版本：**0.1.1**；Node.js **>=22**；[MIT](./LICENSE)。
 - 仓库：<https://github.com/dieWehmut/dsh-zhihu-curator>。
 - 默认不配置来源、不启动定时器、不暴露模型工具。不自动扫码、不绕过验证或反爬机制。
 - 优先读取公开 API JSON；公开页面作为回退。知乎页面结构可能改变，不支持所有历史/地区页面形态。
@@ -91,7 +91,7 @@ const preview = await service.run({ dryRun: true });
 export DSH_DIGEST_DELIVERY_MODULE=file:///absolute/path/to/dsh-digest-delivery/src/index.js
 ```
 
-也可以配置 `pdf.module`（同一 file URL）；显式配置优先于环境变量。可选 `pdf.fontPath`、`pdf.filename`。每条 digest 含标题、作者/来源、发布时间（未知时为空）、摘要、规范 URL。PDF 的生成与上传失败都会中止本轮，不写已读状态。
+也可以配置 `pdf.module`（同一 file URL）；显式配置优先于环境变量。可选 `pdf.fontPath`、`pdf.filename`。每条 digest 含标题、作者/来源、发布时间（未知时显示「未知」）、摘要、规范 URL。PDF 的生成与上传失败都会中止本轮，不写已读状态。
 
 `image` 把每轮第一条带封面的内容做成图片消息：按条目顺序取第一个可用封面（字段优先级 `cover`、`cover_url`、`title_image`、`thumbnail`、`image_url`、`thumbnail_url`、`image`；数组取第一项、对象取 `url`，`//` 开头补 `https:`，只接受 http/https），只取 1 张。封面下载复用插件自己的 fetcher 与 `timeoutMs`，要求响应成功、`content-type` 为 `image/*`、内容魔数是 PNG/JPEG/GIF/WebP，且不超过 5 MiB。
 
